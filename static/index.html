@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solana DeltaEdge — Perps × pm-AMM Mispricing, LVR & Hedge Terminal</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">ΔE</div>
+      <div>
+        <div class="brand-title">Solana DeltaEdge <span class="badge-live" id="rpcBadge">CONNECTING RPC…</span></div>
+        <div class="brand-sub">Mainnet Program <code>GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y</code> · Perps × pm-AMM Intelligence</div>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <label class="vol-control" title="Override implied volatility for N(d2) fair-value & hedge calculations">
+        <span>Implied Vol:</span>
+        <input type="range" id="volSlider" min="0" max="130" step="5" value="0" />
+        <strong id="volLabel">Auto (14d RV)</strong>
+      </label>
+      <button class="btn btn-primary" id="refreshBtn">↻ Sync Live Chain</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid" id="kpiGrid">
+      <article class="kpi-card">
+        <div class="kpi-label">Mainnet pm-AMM Markets</div>
+        <div class="kpi-val" id="kpiPools">—</div>
+        <div class="kpi-note" id="kpiPoolsNote">Decoding 443-byte Anchor accounts…</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Solana Perps (GMX V2)</div>
+        <div class="kpi-val" id="kpiPerpOi">—</div>
+        <div class="kpi-note" id="kpiPerpVol">24h Volume: —</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Top Perp vs pm-AMM Edge</div>
+        <div class="kpi-val accent" id="kpiTopEdge">—</div>
+        <div class="kpi-note" id="kpiTopEdgeName">Scanning strike ladders…</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">SOL Spot & Realized Vol</div>
+        <div class="kpi-val" id="kpiSpot">—</div>
+        <div class="kpi-note" id="kpiVol">ETH / BTC live marks loading…</div>
+      </article>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="tab-ladders">1. Edge & Strike Ladders</button>
+      <button class="tab" data-tab="tab-lab">2. pm-AMM Curve & Swap Lab</button>
+      <button class="tab" data-tab="tab-hedge">3. Perps & LP Delta-Hedge</button>
+      <button class="tab" data-tab="tab-arch">4. Why pm-AMM & Architecture</button>
+    </nav>
+
+    <!-- TAB 1: EDGE & STRIKE LADDERS -->
+    <section class="tab-panel active" id="tab-ladders">
+      <div class="grid-2-wide">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Live Strike Ladder Coherence (pm-AMM vs Perp N(d2))</h2>
+              <p class="muted">Detects mispriced digital strikes & monotonicity violations across shared expiries on Solana Mainnet.</p>
+            </div>
+            <span class="pill" id="ladderStatusPill">Checking…</span>
+          </div>
+          <canvas id="ladderCanvas" width="760" height="310"></canvas>
+          <div class="legend-row">
+            <span><i class="dot dot-green"></i> Mainnet pm-AMM Price (%)</span>
+            <span><i class="dot dot-purple"></i> Perp Implied Fair Prob N(d2) (%)</span>
+            <span><i class="dot dot-amber"></i> Edge Gap (bps)</span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Highest-Conviction Mispricings</h2>
+              <p class="muted">Ranked by absolute spread between live Perps digital fair value and on-chain pm-AMM pool price.</p>
+            </div>
+          </div>
+          <div id="topEdgesList" class="edge-cards"></div>
+        </article>
+      </div>
+
+      <article class="card mt-16">
+        <div class="card-head">
+          <div>
+            <h2>All Decoded Solana Mainnet pm-AMM Markets</h2>
+            <p class="muted">Live binary & crypto markets fetched directly via <code>getProgramAccounts</code>.</p>
+          </div>
+          <div class="filter-group">
+            <button class="chip active" data-filter="active">Active Pools</button>
+            <button class="chip" data-filter="crypto">Crypto Strikes</button>
+            <button class="chip" data-filter="all">All Decoded</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Market Question</th>
+                <th>pm-AMM YES</th>
+                <th>Perp Fair N(d2)</th>
+                <th>Edge</th>
+                <th>Signal</th>
+                <th>Pool Value V(P)</th>
+                <th>LVR / Day</th>
+                <th>Days Left</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="marketsTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 2: PM-AMM CURVE & SWAP LAB -->
+    <section class="tab-panel" id="tab-lab">
+      <div class="card mb-16">
+        <div class="card-head">
+          <div>
+            <h2 id="labMarketTitle">Select a Market</h2>
+            <p class="muted" id="labMarketMeta">—</p>
+          </div>
+          <select id="labMarketSelect" class="select"></select>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <article class="card">
+          <h3>Gaussian Invariant Curve (x, y)</h3>
+          <p class="muted small"><code>(y - x)Φ((y-x)/L) + Lφ((y-x)/L) = y</code></p>
+          <canvas id="invariantCanvas" width="420" height="270"></canvas>
+        </article>
+        <article class="card">
+          <h3>Pool Value V(P) vs CPMM</h3>
+          <p class="muted small">Concentrates liquidity near 50% and withdraws at extremes to keep LVR uniform.</p>
+          <canvas id="valueCanvas" width="420" height="270"></canvas>
+        </article>
+        <article class="card">
+          <h3>Dynamic Liquidity √(T - t)</h3>
+          <p class="muted small">Continuous liquidity release bounds LP losses so E[V_t] decays linearly.</p>
+          <canvas id="decayCanvas" width="420" height="270"></canvas>
+        </article>
+      </div>
+
+      <div class="grid-2 mt-16">
+        <article class="card">
+          <h2>Exact pm-AMM Swap Simulator</h2>
+          <p class="muted small">Uses the exact mint/burn + bisection invariant solver (2% fee on USDC legs, 0% on YES↔NO).</p>
+          <div class="form-row">
+            <div>
+              <label>Direction</label>
+              <select id="swapPair" class="select">
+                <option value="usdc:yes">USDC → YES</option>
+                <option value="usdc:no">USDC → NO</option>
+                <option value="yes:usdc">YES → USDC</option>
+                <option value="no:usdc">NO → USDC</option>
+                <option value="yes:no">YES → NO (0% fee)</option>
+              </select>
+            </div>
+            <div>
+              <label>Amount In</label>
+              <input type="number" id="swapAmount" class="input" value="25" min="0.1" step="1" />
+            </div>
+            <div class="align-end">
+              <button class="btn btn-primary" id="runSwapBtn">Simulate Swap</button>
+            </div>
+          </div>
+          <div id="swapResultBox" class="result-grid mt-12"></div>
+        </article>
+
+        <article class="card">
+          <h2>Vol Sensitivity & Solana Blink Attestation</h2>
+          <p class="muted small">Check how implied volatility shifts fair probability, or build an unsigned SPL Memo Blink.</p>
+          <div id="volGridBox" class="vol-grid"></div>
+          <div class="blink-box mt-12">
+            <label>Solana Wallet Pubkey for Blink Attestation (SPL Memo v2.1.3)</label>
+            <div class="form-row">
+              <input type="text" id="blinkWallet" class="input" value="EXJHiMkj6NRFDfhWBMKccHNwdSpCT7tdvQeRf87yHm6T" />
+              <button class="btn btn-accent" id="buildBlinkBtn">Build Unsigned Blink Tx</button>
+            </div>
+            <pre id="blinkOutput" class="code-out">Click "Build Unsigned Blink Tx" to serialize a live Solana Mainnet SPL Memo attestation.</pre>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 3: PERPS & LP DELTA-HEDGE -->
+    <section class="tab-panel" id="tab-hedge">
+      <div class="grid-2">
+        <article class="card">
+          <h2>LP Delta-Hedge & LVR Neutralizer</h2>
+          <p class="muted small">Size a Solana Perp hedge against your pm-AMM LP inventory and compare fee yield vs. LVR decay.</p>
+          <div class="form-row">
+            <div>
+              <label>Target Market</label>
+              <select id="hedgeMarketSelect" class="select"></select>
+            </div>
+            <div>
+              <label>LP Deposit (USDC)</label>
+              <input type="number" id="hedgeDeposit" class="input" value="500" min="10" step="50" />
+            </div>
+          </div>
+          <div class="form-row mt-8">
+            <div>
+              <label>Implied Vol (%)</label>
+              <input type="number" id="hedgeVol" class="input" value="72" min="10" max="200" step="2" />
+            </div>
+            <div>
+              <label>Est. Pool Daily Volume (USDC)</label>
+              <input type="number" id="hedgeVolume" class="input" value="400" min="0" step="25" />
+            </div>
+            <div class="align-end">
+              <button class="btn btn-primary" id="calcHedgeBtn">Compute Hedge</button>
+            </div>
+          </div>
+          <div id="hedgeOutputBox" class="result-grid mt-12"></div>
+        </article>
+
+        <article class="card">
+          <h2>Cross-Venue Prediction Benchmark (Polymarket)</h2>
+          <p class="muted small">Live high-volume prediction markets from Polymarket Gamma API for macro probability context.</p>
+          <div class="table-wrap short">
+            <table>
+              <thead>
+                <tr>
+                  <th>Market</th>
+                  <th>YES %</th>
+                  <th>24h Vol</th>
+                  <th>End</th>
+                </tr>
+              </thead>
+              <tbody id="polyTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <article class="card mt-16">
+        <div class="card-head">
+          <div>
+            <h2>Live Solana Perps (GMX V2) & Hyperliquid Benchmarks</h2>
+            <p class="muted">Real-time mark prices, 8h funding rates, open interest, and 24h volume used for N(d2) drift and hedging.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Venue</th>
+                <th>Contract</th>
+                <th>Mark / Last ($)</th>
+                <th>Index ($)</th>
+                <th>Funding Rate</th>
+                <th>Open Interest ($)</th>
+                <th>24h Volume ($)</th>
+              </tr>
+            </thead>
+            <tbody id="perpsTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 4: ARCHITECTURE & WHY PM-AMM -->
+    <section class="tab-panel" id="tab-arch">
+      <div class="grid-2">
+        <article class="card">
+          <h2>Why pm-AMM Beats CPMM, LMSR & Order Books</h2>
+          <ul class="bullet-list">
+            <li><strong>Uniform LVR Guarantee:</strong> Constant-product AMMs (Uniswap-style) bleed unbounded capital near <code>0%</code>/<code>100%</code> and near expiry. Paradigm's <code>pm-AMM</code> shapes pool value as <code>V(P) = L_eff · φ(Φ⁻¹(P))</code>, making instantaneous LVR a constant fraction of pool value across all prices.</li>
+            <li><strong>Dynamic √(T − t) Schedule:</strong> By scaling effective liquidity with <code>√(T − t)</code> and releasing withdrawn collateral to LPs, expected LVR stays flat over time and LPs retain half their initial wealth in expectation instead of going to zero.</li>
+            <li><strong>Why Coupling With Solana Perps Matters:</strong> Outcome tokens like <em>"SOL above $60 on Dec 15"</em> are digital call options. When spot and Perp funding move rapidly on Solana, AMM pools lag; DeltaEdge bridges live Perps <code>N(d2)</code> pricing with on-chain <code>pm-AMM</code> pools to surface arbitrage and size exact Perp delta hedges.</li>
+            <li><strong>Strike Ladder Coherence:</strong> As highlighted in <code>predict-pm-amm.dev §7</code>, multi-outcome and multi-strike coherence is left to off-chain arbitrage. DeltaEdge audits every strike ladder for monotonicity and cross-strike edge.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h2>System Architecture & Agent MCP Stack</h2>
+          <ul class="bullet-list">
+            <li><strong>Direct Mainnet State Decoding:</strong> Reads 443-byte <code>Market</code> accounts from Solana Program <code>GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y</code> using exact <code>I80F48</code> fixed-point arithmetic and pairs reserves with <code>L_eff(last_accrual_ts)</code>.</li>
+            <li><strong>Live Derivatives & Volatility Feed:</strong> Aggregates GMX V2 (Solana), Hyperliquid Perps, and CoinGecko 14-day OHLC realized volatility to price binary digital options with funding carry.</li>
+            <li><strong>Solana Actions / Blinks (v2.1.3):</strong> Exposes <code>/actions.json</code> and <code>/api/actions/pm-amm</code> to serialize unsigned SPL Memo transactions attesting mispricing signals on-chain.</li>
+            <li><strong>Native MCP Server (<code>mcp_server.py</code>):</strong> Exposes <code>scan_pm_amm_markets</code>, <code>simulate_pm_amm_swap</code>, and <code>compute_lp_delta_hedge</code> over JSON-RPC 2.0 stdio for autonomous trading agents.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Solana DeltaEdge · Built for the Solana Perps & Prediction Markets Hackathon · Live Mainnet RPC + GMX Solana + Hyperliquid + Polymarket</span>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>
